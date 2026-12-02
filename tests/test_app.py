@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from app import create_app, db
 from app.models import Event, Feedback, Post, Project, User
@@ -103,6 +104,22 @@ class ApplicationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Feedback.query.count(), 1)
+
+    def test_contact_form_sends_email_to_official_address(self):
+        self.client.get("/contacto")
+        with patch("app.routes_public.send_contact_email", create=True) as mock_send:
+            response = self.client.post(
+                "/contacto",
+                data={
+                    "csrf_token": self.csrf_token(),
+                    "message": "Consulta del formulario",
+                    "type": "Consulta",
+                    "contact_info": "juan@example.com",
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            mock_send.assert_called_once()
+            self.assertEqual(mock_send.call_args.kwargs.get("to_address"), "centroestudiantes@ctpantoniomarte.edu.ar")
 
     def test_admin_requires_login_and_post_crud_works(self):
         self.assertEqual(self.client.get("/admin").status_code, 302)

@@ -1,0 +1,3 @@
+- Cambiar de SQLite a PostgreSQL
+- Desplegar en servidor Ubuntu + Docker
+- 

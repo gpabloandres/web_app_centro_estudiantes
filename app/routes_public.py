@@ -1,9 +1,43 @@
+import smtplib
+from email.message import EmailMessage
+
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 
 from app import db
 from app.models import Event, Feedback, Post, Project
 
 public_bp = Blueprint("public", __name__)
+
+
+def send_contact_email(message, kind, contact_info, to_address=None, from_address=None):
+	to_address = to_address or current_app.config.get("MAIL_RECIPIENT", "centroestudiantes@ctpantoniomarte.edu.ar")
+	from_address = from_address or current_app.config.get("MAIL_DEFAULT_SENDER", "noreply@ctpantoniomarte.edu.ar")
+	mail_server = current_app.config.get("MAIL_SERVER")
+	if not mail_server:
+		current_app.logger.warning("MAIL_SERVER not configured; contact email was not sent.")
+		return False
+
+	msg = EmailMessage()
+	msg["Subject"] = f"[Centro de Estudiantes] {kind}"
+	msg["From"] = from_address
+	msg["To"] = to_address
+	msg.set_content(
+		f"Tipo: {kind}\n"
+		f"Contacto: {contact_info or 'No informado'}\n\n"
+		f"Mensaje:\n{message}"
+	)
+
+	try:
+		with smtplib.SMTP(mail_server, current_app.config.get("MAIL_PORT", 587), timeout=10) as smtp:
+			if current_app.config.get("MAIL_USE_TLS"):
+				smtp.starttls()
+			if current_app.config.get("MAIL_USERNAME") and current_app.config.get("MAIL_PASSWORD"):
+				smtp.login(current_app.config["MAIL_USERNAME"], current_app.config["MAIL_PASSWORD"])
+			smtp.send_message(msg)
+		return True
+	except Exception:
+		current_app.logger.exception("Error sending contact form email")
+		return False
 
 
 @public_bp.get("/")
@@ -61,14 +95,20 @@ def contacto():
 		elif kind not in {"Consulta", "Sugerencia"}:
 			flash("Selecciona un tipo de mensaje válido.", "error")
 		else:
-			db.session.add(
-				Feedback(
-					type=kind,
-					message=message,
-					contact_info=contact_info[:120] or None,
-				)
+			feedback = Feedback(
+				type=kind,
+				message=message,
+				contact_info=contact_info[:120] or None,
 			)
+			db.session.add(feedback)
 			db.session.commit()
+			send_contact_email(
+				message=message,
+				kind=kind,
+				contact_info=contact_info or "No informado",
+				to_address=current_app.config.get("MAIL_RECIPIENT", "centroestudiantes@ctpantoniomarte.edu.ar"),
+				from_address=current_app.config.get("MAIL_DEFAULT_SENDER", "noreply@ctpantoniomarte.edu.ar"),
+			)
 			flash("Gracias. Tu mensaje fue enviado.", "success")
 			return redirect(url_for("public.contacto"))
 	return render_template("public/contacto.html")
